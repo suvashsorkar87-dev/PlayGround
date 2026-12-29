@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Nightshift — Open World</title>
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#07111e;font-family:Inter,Arial,sans-serif;color:#fff;user-select:none}canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;inset:0;pointer-events:none}.topbar{position:absolute;top:24px;left:28px}.brand{font-size:13px;letter-spacing:.34em;font-weight:900;text-transform:uppercase}.brand span{color:#ffcf40}.location{margin-top:7px;color:#bac2cd;font-size:12px;letter-spacing:.12em;text-transform:uppercase}.objective{position:absolute;top:24px;left:50%;transform:translateX(-50%);text-align:center}.objective small{display:block;color:#ffcf40;font-size:10px;letter-spacing:.24em;font-weight:900}.objective strong{display:block;margin-top:7px;font-size:16px}.speed{position:absolute;right:30px;bottom:30px;text-align:right}.speed .number{font-size:58px;font-weight:900;line-height:.9;font-style:italic}.speed .unit{font-size:11px;letter-spacing:.22em;color:#ffcf40}.gear{position:absolute;right:32px;bottom:124px;font-size:12px;color:#9da7b3}.gear b{color:#fff;font-size:17px;margin-right:5px}.minimap{position:absolute;right:26px;top:85px;width:150px;height:150px;border-radius:50%;border:1px solid rgba(255,255,255,.18);overflow:hidden;background:rgba(8,16,27,.82);box-shadow:0 12px 40px rgba(0,0,0,.25)}.minimap canvas{width:100%;height:100%}.controls{position:absolute;left:28px;bottom:30px;color:#aab3bf;font-size:11px;line-height:1.9}.key{display:inline-grid;place-items:center;width:22px;height:22px;margin-right:4px;border:1px solid rgba(255,255,255,.25);border-radius:4px;color:#fff;font-weight:800}.toast{position:absolute;left:50%;bottom:115px;transform:translateX(-50%) scale(.95);padding:12px 18px;border-left:3px solid #ffcf40;background:rgba(7,14,24,.92);font-size:12px;letter-spacing:.08em;opacity:0;transition:.25s}.toast.show{opacity:1;transform:translateX(-50%) scale(1)}
+#start{position:absolute;inset:0;display:grid;place-items:center;background:radial-gradient(circle at 65% 30%,rgba(39,91,128,.15),transparent 35%),linear-gradient(120deg,rgba(5,12,22,.95),rgba(5,12,22,.55));z-index:5}.start-card{width:min(520px,calc(100% - 40px));text-align:left}.eyebrow{color:#ffcf40;font-size:11px;letter-spacing:.35em;font-weight:900}.title{margin:12px 0 8px;font-size:72px;line-height:.82;font-weight:950;font-style:italic;letter-spacing:-.07em}.title span{color:#ffcf40}.subtitle{color:#adb7c4;max-width:390px;font-size:14px;line-height:1.7}.play{pointer-events:auto;margin-top:28px;border:0;border-radius:2px;background:#ffcf40;color:#111821;padding:15px 24px;font-size:12px;font-weight:900;letter-spacing:.16em;cursor:pointer}.start-card .hints{margin-top:24px;color:#798695;font-size:10px;letter-spacing:.1em}
+@media(max-width:700px){.topbar{top:16px;left:16px}.objective{top:auto;bottom:92px}.speed{right:16px;bottom:16px}.speed .number{font-size:42px}.gear{right:18px;bottom:88px}.minimap{width:110px;height:110px;right:14px;top:58px}.controls{display:none}.title{font-size:52px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div class="topbar"><div class="brand">NIGHT<span>SHIFT</span></div><div class="location" id="location">Old City · Downtown</div></div>
+  <div class="objective"><small>ACTIVE CONTRACT</small><strong id="objective">Reach the yellow checkpoint · 0/6</strong></div>
+  <div class="gear"><b id="gear">D</b><span id="rpm">2400 RPM</span></div>
+  <div class="speed"><div class="number" id="speed">000</div><div class="unit">KM/H</div></div>
+  <div class="minimap"><canvas id="map" width="300" height="300"></canvas></div>
+  <div class="controls"><span class="key">W</span> Accelerate &nbsp; <span class="key">S</span> Brake &nbsp; <span class="key">A D</span> Steer &nbsp; <span class="key">R</span> Reset</div>
+  <div class="toast" id="toast">CHECKPOINT 1 / 6</div>
+</div>
+<div id="start"><div class="start-card"><div class="eyebrow">OPEN WORLD DRIVING</div><div class="title">NIGHT<br><span>SHIFT</span></div><div class="subtitle">Race through the city, chase every checkpoint, and build your reputation before sunrise.</div><button class="play" id="play">START ENGINE</button><div class="hints">WASD / ARROW KEYS · MOUSE NOT REQUIRED</div></div></div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const mapCanvas=document.getElementById('map'),mctx=mapCanvas.getContext('2d');
+let W,H,dpr;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}addEventListener('resize',resize);resize();
+const WORLD=1800;
+const car={x:0,y:220,a:0,vx:0,vy:0,angle:-Math.PI/2};
+let started=false,paused=false,checkpoint=0,totalTime=0,shake=0;
+const cp=[{x:-480,y:-520},{x:-620,y:-260},{x:-220,y:-560},{x:430,y:-420},{x:690,y:-30},{x:360,y:420}];
+const buildings=[];for(let gx=-900;gx<=900;gx+=150)for(let gy=-900;gy<=900;gy+=150){if(Math.abs(gx)<130&&Math.abs(gy-220)<230)continue;if(Math.abs(gx%300)<20||Math.abs(gy%300)<20)continue;let n=Math.sin(gx*12.9898+gy*78.233)*43758.5453;n=n-Math.floor(n);buildings.push({x:gx+(n-.5)*25,y:gy+(n-.5)*25,w:55+n*45,h:55+(1-n)*42,c:n>.72?'#26384a':'#182737'})}
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCode]=true;keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='r')resetCar();});
+addEventListener('keyup',e=>{keys[e.key.toLowerCode]=false;keys[e.key.toLowerCase()]=false});
+function resetCar(){car.x=0;car.y=220;car.vx=0;car.vy=0;car.angle=-Math.PI/2}
+document.getElementById('play').onclick=()=>{document.getElementById('start').style.display='none';started=true};
+function roadDist(x,y){const roads=[];for(let v=-750;v<=750;v+=300)roads.push(Math.abs(x-v),Math.abs(y-v));return Math.min(...roads)}
+function update(dt){if(!started)return;dt=Math.min(dt,.033);totalTime+=dt;
+ const forwardX=Math.cos(car.angle),forwardY=Math.sin(car.angle);
+ const throttle=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0);
+ const steer=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+ const speed=Math.hypot(car.vx,car.vy);const max=roadDist(car.x,car.y)<55?340:190;
+ car.vx+=forwardX*throttle*420*dt;car.vy+=forwardY*throttle*420*dt;
+ const grip=roadDist(car.x,car.y)<55?1.7:.7;car.vx*=Math.pow(.985,dt*60/grip);car.vy*=Math.pow(.985,dt*60/grip);
+ if(speed>max){car.vx*=.97;car.vy*=.97}if(speed>.5||throttle)car.angle+=steer*dt*(1.7-Math.min(speed/500,.8))*Math.sign(throttle||1);
+ car.x+=car.vx*dt;car.y+=car.vy*dt;
+ car.x=Math.max(-WORLD/2,Math.min(WORLD/2,car.x));car.y=Math.max(-WORLD/2,Math.min(WORLD/2,car.y));
+ const target=cp[checkpoint];if(Math.hypot(car.x-target.x,car.y-target.y)<70){checkpoint=(checkpoint+1)%cp.length;if(checkpoint===0){showToast('CONTRACT COMPLETE · +25,000');}else showToast('CHECKPOINT '+checkpoint+' / '+cp.length)}
+ let loc='Old City';if(car.y<-300)loc='Industrial District';else if(car.x>300)loc='Riverside';else if(car.y>300)loc='South Market';document.getElementById('location').textContent=loc+' · Downtown';
+ const km=Math.round(speed*.34);document.getElementById('speed').textContent=String(km).padStart(3,'0');document.getElementById('gear').textContent=throttle<0?'R':km<10?'N':Math.min(6,Math.max(1,Math.ceil(km/35)));document.getElementById('rpm').textContent=(1000+Math.abs(km*38)%5200)+' RPM';document.getElementById('objective').textContent='Reach the yellow checkpoint · '+checkpoint+'/'+cp.length;
+}
+function showToast(s){const t=document.getElementById('toast');t.textContent=s;t.classList.add('show');clearTimeout(showToast.timer);showToast.timer=setTimeout(()=>t.classList.remove('show'),1800)}
+function draw(){ctx.clearRect(0,0,W,H);
+ const camX=W/2-car.x,camY=H/2-car.y;
+ ctx.fillStyle='#091620';ctx.fillRect(0,0,W,H);
+ ctx.save();ctx.translate(camX,camY);
+ // ground grid
+ ctx.fillStyle='#0d1b27';ctx.fillRect(-WORLD/2,-WORLD/2,WORLD,WORLD);
+ ctx.strokeStyle='rgba(85,115,130,.08)';ctx.lineWidth=1;for(let i=-900;i<=900;i+=50){ctx.beginPath();ctx.moveTo(i,-900);ctx.lineTo(i,900);ctx.stroke();ctx.beginPath();ctx.moveTo(-900,i);ctx.lineTo(900,i);ctx.stroke()}
+ // roads
+ ctx.fillStyle='#26343d';for(let v=-750;v<=750;v+=300){ctx.fillRect(v-70,-900,140,1800);ctx.fillRect(-900,v-70,1800,140)}
+ ctx.strokeStyle='rgba(210,220,200,.32)';ctx.lineWidth=3;ctx.setLineDash([18,22]);for(let v=-750;v<=750;v+=300){ctx.beginPath();ctx.moveTo(v,-900);ctx.lineTo(v,900);ctx.stroke();ctx.beginPath();ctx.moveTo(-900,v);ctx.lineTo(900,v);ctx.stroke()}ctx.setLineDash([]);
+ // plaza markings
+ ctx.strokeStyle='rgba(255,255,255,.07)';ctx.lineWidth=2;for(let r=100;r<380;r+=70){ctx.beginPath();ctx.arc(0,220,r,0,Math.PI*2);ctx.stroke()}
+ // buildings
+ buildings.forEach(b=>{ctx.fillStyle='rgba(0,0,0,.22)';ctx.fillRect(b.x+8,b.y+10,b.w,b.h);ctx.fillStyle=b.c;ctx.fillRect(b.x-b.w/2,b.y-b.h/2,b.w,b.h);ctx.fillStyle='rgba(130,180,200,.12)';for(let wx=b.x-b.w/2+12;wx<b.x+b.w/2-5;wx+=18)for(let wy=b.y-b.h/2+12;wy<b.y+b.h/2-5;wy+=24)if((wx+wy)%4<1.5)ctx.fillRect(wx,wy,7,10)});
+ // street lamps
+ ctx.fillStyle='#ffcf40';for(let v=-750;v<=750;v+=300){for(let n=-800;n<=800;n+=200){ctx.beginPath();ctx.arc(v+82,n,3,0,7);ctx.fill();ctx.beginPath();ctx.arc(n,v-82,3,0,7);ctx.fill()}}
+ // checkpoint
+ const p=cp[checkpoint],pulse=1+Math.sin(totalTime*4)*.12;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(totalTime*.25);ctx.strokeStyle='#ffcf40';ctx.lineWidth=5;ctx.beginPath();ctx.arc(0,0,58*pulse,0,Math.PI*2);ctx.stroke();ctx.rotate(-totalTime*.25);ctx.fillStyle='rgba(255,207,64,.12)';ctx.beginPath();ctx.arc(0,0,54,0,7);ctx.fill();ctx.restore();
+ // car shadow and car
+ ctx.save();ctx.translate(car.x,car.y);ctx.rotate(car.angle);ctx.fillStyle='rgba(0,0,0,.42)';ctx.beginPath();ctx.ellipse(3,5,30,15,0,0,7);ctx.fill();ctx.fillStyle='#e9edf0';ctx.fillRect(-28,-13,56,26);ctx.fillStyle='#ffcf40';ctx.fillRect(-24,-10,12,20);ctx.fillStyle='#202a32';ctx.fillRect(-5,-12,21,24);ctx.fillStyle='#111';ctx.fillRect(-18,-16,12,5);ctx.fillRect(13,-16,12,5);ctx.fillRect(-18,11,12,5);ctx.fillRect(13,11,12,5);ctx.fillStyle='#8ed4ff';ctx.fillRect(-2,-10,15,20);ctx.fillStyle='#fff';ctx.fillRect(25,-9,4,7);ctx.fillRect(25,2,4,7);ctx.restore();
+ ctx.restore();
+ drawMap();requestAnimationFrame(loop)}
+function drawMap(){mctx.clearRect(0,0,300,300);mctx.fillStyle='#101e29';mctx.fillRect(0,0,300,300);mctx.strokeStyle='#3b4b55';mctx.lineWidth=7;for(let v=-750;v<=750;v+=300){const x=150+(v/1800)*300,mx=150+(v/1800)*300;mctx.beginPath();mctx.moveTo(mx,0);mctx.lineTo(mx,300);mctx.stroke();mctx.beginPath();mctx.moveTo(0,x);mctx.lineTo(300,x);mctx.stroke()}
+ const px=150+car.x/1800*300,py=150+car.y/1800*300;mctx.fillStyle='#ffcf40';mctx.beginPath();mctx.arc(150+cp[checkpoint].x/1800*300,150+cp[checkpoint].y/1800*300,8,0,7);mctx.fill();mctx.save();mctx.translate(px,py);mctx.rotate(car.angle);mctx.fillStyle='#fff';mctx.beginPath();mctx.moveTo(10,0);mctx.lineTo(-7,-6);mctx.lineTo(-4,0);mctx.lineTo(-7,6);mctx.closePath();mctx.fill();mctx.restore()}
+let last=performance.now();function loop(now){const dt=(now-last)/1000;last=now;update(dt);draw()}requestAnimationFrame(loop);
+</script>
+</body>
+</html>
